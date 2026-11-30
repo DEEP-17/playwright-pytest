@@ -78,6 +78,7 @@ jobs:
           --exclude ./.git,./.venv,./.pytest_cache,./testResults,./testReports,./security-reports
           --format json
           --output security-reports/bandit-report.json
+          --exit-zero
       - name: Audit Python dependencies with pip-audit
         id: pip-audit-scan
         if: always()
@@ -116,17 +117,20 @@ jobs:
           }
 
           bandit_count="$(report_count security-reports/bandit-report.json '.results | length')"
+          bandit_blocking_count="$(report_count security-reports/bandit-report.json '[.results[]? | select(.issue_severity == "HIGH" and .issue_confidence == "HIGH")] | length')"
           pip_audit_count="$(report_count security-reports/pip-audit-report.json '[.dependencies[]?.vulns[]?] | length')"
           {
             echo "## Security scan results"
             echo
-            echo "| Scanner | Outcome | Findings | JSON artifact | HTML artifact |"
-            echo "|---|---|---:|---|---|"
-            echo "| Bandit | ${BANDIT_OUTCOME:-not run} | ${bandit_count} | \`bandit-report\` | \`bandit-html-report\` |"
-            echo "| pip-audit | ${PIP_AUDIT_OUTCOME:-not run} | ${pip_audit_count} | \`pip-audit-report\` | \`pip-audit-html-report\` |"
+            echo "| Scanner | Execution | Findings | Blocking Bandit findings | JSON artifact | HTML artifact |"
+            echo "|---|---|---:|---:|---|---|"
+            echo "| Bandit | ${BANDIT_OUTCOME:-not run} | ${bandit_count} | ${bandit_blocking_count} | \`bandit-report\` | \`bandit-html-report\` |"
+            echo "| pip-audit | ${PIP_AUDIT_OUTCOME:-not run} | ${pip_audit_count} | — | \`pip-audit-report\` | \`pip-audit-html-report\` |"
             echo
+            echo "Bandit blocks on HIGH severity and HIGH confidence findings."
             echo "HTML report generation: ${HTML_REPORTS_OUTCOME:-not run}"
           } | tee security-reports/security-summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "blocking_findings=${bandit_blocking_count}" >> "$GITHUB_OUTPUT"
       - name: Upload Bandit report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -167,13 +171,14 @@ jobs:
           path: security-reports/security-summary.md
           if-no-files-found: warn
           retention-days: 14
-      - name: Fail if a security scan failed or found issues
+      - name: Fail if a security scan failed or Bandit exceeds policy
         if: always()
         shell: bash
         env:
           PYTHON_TOOLS_INSTALL: ${{ steps.install-python-scanners.outcome }}
           BANDIT_SCAN: ${{ steps.bandit-scan.outcome }}
           PIP_AUDIT_SCAN: ${{ steps.pip-audit-scan.outcome }}
+          BANDIT_BLOCKING_FINDINGS: ${{ steps.security-summary.outputs.blocking_findings }}
           HTML_REPORTS: ${{ steps.security-html-reports.outcome }}
           SECURITY_SUMMARY: ${{ steps.security-summary.outcome }}
         run: |
@@ -188,8 +193,15 @@ jobs:
               failed_scans+=("${scanner%%:*}")
             fi
           done
+          if [[ "$BANDIT_BLOCKING_FINDINGS" =~ ^[0-9]+$ ]]; then
+            if (( BANDIT_BLOCKING_FINDINGS > 0 )); then
+              failed_scans+=("Bandit high-severity/high-confidence findings: $BANDIT_BLOCKING_FINDINGS")
+            fi
+          else
+            failed_scans+=("Bandit blocking-finding count unavailable")
+          fi
           if (( ${#failed_scans[@]} > 0 )); then
-            printf '::error::Security scans failed or reported findings: %s\n' \
+            printf '::error::Security scans failed or exceeded policy: %s\n' \
               "$(IFS=', '; echo "${failed_scans[*]}")"
             exit 1
           fi

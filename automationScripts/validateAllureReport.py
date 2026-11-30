@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 from threading import Thread
-from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import urlopen
 
 from automationScripts.openAllureReport import create_server
 
@@ -65,21 +64,24 @@ def validate_report(report_directory: Path) -> int:
     try:
         for relative_path in report_paths:
             url_path = quote(relative_path, safe="/")
+            connection = HTTPConnection(
+                "127.0.0.1", server.server_port, timeout=10
+            )
             try:
-                with urlopen(
-                    f"http://127.0.0.1:{server.server_port}/{url_path}",
-                    timeout=10,
-                ) as response:
-                    if response.status != 200:
-                        raise RuntimeError(
-                            f"Allure report URL returned HTTP "
-                            f"{response.status}: /{relative_path}"
-                        )
-                    response.read()
-            except (HTTPError, URLError) as error:
+                connection.request("GET", f"/{url_path}")
+                response = connection.getresponse()
+                if response.status != 200:
+                    raise RuntimeError(
+                        f"Allure report URL returned HTTP "
+                        f"{response.status}: /{relative_path}"
+                    )
+                response.read()
+            except (HTTPException, OSError) as error:
                 raise RuntimeError(
                     f"Allure report URL is unavailable: /{relative_path}"
                 ) from error
+            finally:
+                connection.close()
     finally:
         server.shutdown()
         thread.join()

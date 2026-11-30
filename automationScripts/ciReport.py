@@ -2,9 +2,10 @@ from __future__ import annotations
 import argparse
 import html
 import sys
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
+
+from defusedxml.ElementTree import parse as safe_parse
 
 _CATEGORY_LABELS = {
     "flight-scenarios": "Flights",
@@ -47,7 +48,7 @@ def _is_expected_e9_skip(result: TestResult) -> bool:
 def read_test_results(reports_dir: Path) -> list[TestResult]:
     results: list[TestResult] = []
     for report_path in sorted(reports_dir.rglob("junit-*.xml")):
-        root = ET.parse(report_path).getroot()
+        root = safe_parse(report_path).getroot()
         category = _category_for_report(report_path)
         for case in root.iter("testcase"):
             node_id = f"{case.get('classname', '')}::{case.get('name', '')}"

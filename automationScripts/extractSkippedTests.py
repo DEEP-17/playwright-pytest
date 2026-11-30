@@ -5,6 +5,8 @@ import copy
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from defusedxml.ElementTree import parse as safe_parse
+
 from automationScripts.ciReport import read_test_results, render_html
 
 
@@ -18,7 +20,7 @@ def extract_skipped_tests(reports_dir: Path, output_dir: Path) -> int:
 
     skipped_cases = []
     for report_path in sorted(reports_dir.rglob("junit-*.xml")):
-        root = ET.parse(report_path).getroot()
+        root = safe_parse(report_path).getroot()
         skipped_cases.extend(
             copy.deepcopy(case)
             for case in root.iter("testcase")

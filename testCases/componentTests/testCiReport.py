@@ -1,8 +1,9 @@
 from pathlib import Path
 import sys
-import xml.etree.ElementTree as ET
 
 import pytest
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import parse as safe_parse
 
 from automationScripts.ciReport import (
     main,
@@ -38,6 +39,19 @@ def testCiReportReadsAndGroupsJunitResults(tmp_path: Path) -> None:
     assert 'id="report-search"' in report
     assert 'id="status-filter"' in report
     assert "&lt;unexpected&gt;" in report
+
+
+def testCiReportRejectsXmlEntityDeclarations(tmp_path: Path) -> None:
+    report_dir = tmp_path / "pytest-report-flight-scenarios"
+    report_dir.mkdir()
+    (report_dir / "junit-flight-scenarios.xml").write_text(
+        """<!DOCTYPE testsuite [<!ENTITY detail "expanded">]>
+<testsuite><testcase name="testCase"><failure>&detail;</failure></testcase></testsuite>""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(DefusedXmlException):
+        read_test_results(tmp_path)
 
 def testCiReportFlagsSkippedAndDuplicateResults(tmp_path: Path) -> None:
     report_dir = tmp_path / "pytest-report-hotel-scenarios"
@@ -126,7 +140,7 @@ def testExtractSkippedTestsCreatesDedicatedReports(tmp_path: Path) -> None:
 
     assert extract_skipped_tests(reports_dir, output_dir) == 1
 
-    junit_root = ET.parse(output_dir / "junit-skipped-tests.xml").getroot()
+    junit_root = safe_parse(output_dir / "junit-skipped-tests.xml").getroot()
     cases = list(junit_root.iter("testcase"))
     assert len(cases) == 1
     assert cases[0].get("name") == "testE9"

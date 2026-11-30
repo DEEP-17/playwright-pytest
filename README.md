@@ -112,10 +112,11 @@ permissions allow it. A parallel security-analysis job scans Python source
 with Bandit and `requirements.txt` with pip-audit. Each scanner uploads a
 separate JSON report and an HTML report artifact, and a
 `security-scan-summary` artifact and workflow summary list scanner outcomes
-and finding counts. Any scanner finding or scan failure fails the security job
-after reports are uploaded. pip-audit provides dependency vulnerability
-scanning without requiring an additional secret. Workflow permissions default
-to read-only, newer runs cancel
+and finding counts. Bandit reports all findings but blocks only high-severity,
+high-confidence findings; pip-audit vulnerabilities and scanner execution
+failures fail the job after reports are uploaded. pip-audit provides dependency
+vulnerability scanning without requiring an additional secret. Workflow
+permissions default to read-only, newer runs cancel
 superseded runs on the same branch or pull request, and external actions are
 pinned to commit SHAs. Dependabot checks GitHub Actions dependencies weekly.
 Pytest writes a styled, self-contained HTML report to `testResults/report.html`

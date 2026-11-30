@@ -1,7 +1,7 @@
 import json
+from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
-from urllib.request import urlopen
 
 import pytest
 
@@ -19,13 +19,14 @@ def testAllureViewerServesReportDataOverHttpWithoutAccessLogs(
     server = create_server(tmp_path)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    connection = HTTPConnection("127.0.0.1", server.server_port)
     try:
-        with urlopen(
-            f"http://127.0.0.1:{server.server_port}/widgets/summary.json"
-        ) as response:
-            assert response.status == 200
-            assert json.load(response) == summary
+        connection.request("GET", "/widgets/summary.json")
+        response = connection.getresponse()
+        assert response.status == 200
+        assert json.loads(response.read()) == summary
     finally:
+        connection.close()
         server.shutdown()
         thread.join()
         server.server_close()
