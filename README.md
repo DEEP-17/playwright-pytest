@@ -108,9 +108,16 @@ session-state evidence, and failure screenshots, videos, and traces.
 The workflow also runs Codacy's static-analysis action as an independent
 quality check. Codacy exports a SARIF report as the `codacy-sarif-report`
 artifact and publishes findings to GitHub code scanning when repository
-permissions allow it. Workflow permissions default to read-only, newer runs
-cancel superseded runs on the same branch or pull request, and external actions
-are pinned to commit SHAs. Dependabot checks GitHub Actions dependencies weekly.
+permissions allow it. A parallel security-analysis job scans Python source
+with Bandit and `requirements.txt` with pip-audit. Each scanner uploads a
+separate JSON report and an HTML report artifact, and a
+`security-scan-summary` artifact and workflow summary list scanner outcomes
+and finding counts. Any scanner finding or scan failure fails the security job
+after reports are uploaded. pip-audit provides dependency vulnerability
+scanning without requiring an additional secret. Workflow permissions default
+to read-only, newer runs cancel
+superseded runs on the same branch or pull request, and external actions are
+pinned to commit SHAs. Dependabot checks GitHub Actions dependencies weekly.
 Pytest writes a styled, self-contained HTML report to `testResults/report.html`
 with run totals, pass rate, suite labels, failure diagnostics, and environment
 metadata. It includes outcome and per-suite charts. Allure results are written

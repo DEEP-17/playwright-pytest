@@ -45,6 +45,154 @@ jobs:
           path: codacy-results.sarif
           if-no-files-found: warn
           retention-days: 14
+      - name: Upload pip-audit HTML report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pip-audit-html-report
+          path: security-reports/pip-audit-report.html
+          if-no-files-found: warn
+          retention-days: 14
+
+  security-analysis:
+    name: Bandit and dependency audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Create security report directory
+        run: mkdir -p security-reports
+      - name: Install Python security scanners
+        id: install-python-scanners
+        run: python -m pip install --disable-pip-version-check bandit==1.9.4 pip-audit==2.10.1
+      - name: Scan Python source with Bandit
+        id: bandit-scan
+        if: always()
+        continue-on-error: true
+        run: >-
+          bandit -r .
+          --exclude ./.git,./.venv,./.pytest_cache,./testResults,./testReports,./security-reports
+          --format json
+          --output security-reports/bandit-report.json
+      - name: Audit Python dependencies with pip-audit
+        id: pip-audit-scan
+        if: always()
+        continue-on-error: true
+        run: >-
+          pip-audit
+          --requirement requirements.txt
+          --format json
+          --output security-reports/pip-audit-report.json
+          --progress-spinner off
+      - name: Generate HTML security reports
+        id: security-html-reports
+        if: always()
+        run: >-
+          python automationScripts/securityReport.py
+          --bandit-json security-reports/bandit-report.json
+          --pip-audit-json security-reports/pip-audit-report.json
+          --output-dir security-reports
+      - name: Write security scan summary
+        id: security-summary
+        if: always()
+        shell: bash
+        env:
+          BANDIT_OUTCOME: ${{ steps.bandit-scan.outcome }}
+          PIP_AUDIT_OUTCOME: ${{ steps.pip-audit-scan.outcome }}
+          HTML_REPORTS_OUTCOME: ${{ steps.security-html-reports.outcome }}
+        run: |
+          report_count() {
+            local file="$1"
+            local query="$2"
+            if [[ ! -f "$file" ]]; then
+              printf "report unavailable"
+              return
+            fi
+            jq -r "$query" "$file" 2>/dev/null || printf "report unavailable"
+          }
+
+          bandit_count="$(report_count security-reports/bandit-report.json '.results | length')"
+          pip_audit_count="$(report_count security-reports/pip-audit-report.json '[.dependencies[]?.vulns[]?] | length')"
+          {
+            echo "## Security scan results"
+            echo
+            echo "| Scanner | Outcome | Findings | JSON artifact | HTML artifact |"
+            echo "|---|---|---:|---|---|"
+            echo "| Bandit | ${BANDIT_OUTCOME:-not run} | ${bandit_count} | \`bandit-report\` | \`bandit-html-report\` |"
+            echo "| pip-audit | ${PIP_AUDIT_OUTCOME:-not run} | ${pip_audit_count} | \`pip-audit-report\` | \`pip-audit-html-report\` |"
+            echo
+            echo "HTML report generation: ${HTML_REPORTS_OUTCOME:-not run}"
+          } | tee security-reports/security-summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Bandit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bandit-report
+          path: security-reports/bandit-report.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload Bandit HTML report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bandit-html-report
+          path: security-reports/bandit-report.html
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload pip-audit report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pip-audit-report
+          path: security-reports/pip-audit-report.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload pip-audit HTML report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pip-audit-html-report
+          path: security-reports/pip-audit-report.html
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload security scan summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: security-scan-summary
+          path: security-reports/security-summary.md
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Fail if a security scan failed or found issues
+        if: always()
+        shell: bash
+        env:
+          PYTHON_TOOLS_INSTALL: ${{ steps.install-python-scanners.outcome }}
+          BANDIT_SCAN: ${{ steps.bandit-scan.outcome }}
+          PIP_AUDIT_SCAN: ${{ steps.pip-audit-scan.outcome }}
+          HTML_REPORTS: ${{ steps.security-html-reports.outcome }}
+          SECURITY_SUMMARY: ${{ steps.security-summary.outcome }}
+        run: |
+          failed_scans=()
+          for scanner in \
+            "Python scanner installation:$PYTHON_TOOLS_INSTALL" \
+            "Bandit:$BANDIT_SCAN" \
+            "pip-audit:$PIP_AUDIT_SCAN" \
+            "HTML report generation:$HTML_REPORTS" \
+            "Security summary:$SECURITY_SUMMARY"; do
+            if [[ "${scanner##*:}" != "success" ]]; then
+              failed_scans+=("${scanner%%:*}")
+            fi
+          done
+          if (( ${#failed_scans[@]} > 0 )); then
+            printf '::error::Security scans failed or reported findings: %s\n' \
+              "$(IFS=', '; echo "${failed_scans[*]}")"
+            exit 1
+          fi
 
   impact-analysis:
     name: Pull request impact analysis
@@ -101,6 +249,7 @@ jobs:
           --log-file-level=DEBUG
           --junitxml=testResults/preflight-results.xml
           testCases/componentTests/testCalendarHelper.py
+          testCases/componentTests/testSecurityReport.py
           testCases/componentTests/testSupport.py
           testCases/componentTests/testCiReport.py
           testCases/componentTests/testSessionState.py
